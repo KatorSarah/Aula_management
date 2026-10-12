@@ -1,0 +1,55 @@
+CREATE TABLE IF NOT EXISTS students (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  code TEXT UNIQUE,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS attendance (
+  date TEXT NOT NULL,
+  student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('p', 'a', 't')),
+  PRIMARY KEY (date, student_id)
+);
+
+CREATE INDEX IF NOT EXISTS attendance_date_idx ON attendance(date);
+
+CREATE TABLE IF NOT EXISTS activities (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS grades (
+  student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  activity_id TEXT NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+  score REAL NOT NULL CHECK (score >= 0 AND score <= 5),
+  PRIMARY KEY (student_id, activity_id)
+);
+
+CREATE TABLE IF NOT EXISTS participation (
+  student_id TEXT PRIMARY KEY REFERENCES students(id) ON DELETE CASCADE,
+  points INTEGER NOT NULL DEFAULT 0 CHECK (points >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS roulette_options (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  value TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS classroom_config (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS groups (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS group_members (
+  group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  PRIMARY KEY (group_id, student_id)
+);
