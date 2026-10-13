@@ -222,9 +222,21 @@ td:first-child { min-width: 180px; }
 .app-shell[data-theme='dark'] .import-mapping select.text-input { color: #e1e8e2; background: #222724; border-color: #39413b; }
 .app-shell[data-theme='dark'] .student-code-label span, .app-shell[data-theme='dark'] .import-mapping label small { color: #87938a; }
 .student-roster-table { min-width: 900px; }
+.student-roster-table th:not(:first-child), .student-roster-table td:not(:first-child) { white-space: nowrap; }
 .student-roster-table th:nth-child(3), .student-roster-table td:nth-child(3) { min-width: 140px; }
 .student-roster-table th:nth-child(6), .student-roster-table td:nth-child(6) { min-width: 150px; max-width: 240px; }
 .student-roster-table td:nth-child(6) { overflow-wrap: anywhere; }
+.custom-mapping-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(130px, 1fr) 24px; align-items: end; gap: 7px; }
+.custom-mapping-row label { min-width: 0; }
+.custom-mapping-row label > span { white-space: nowrap; }
+.custom-mapping-remove { height: 34px; }
+.add-custom-field { margin: -5px 0 14px; }
+.danger-button { color: #a64f48; background: #fff7f5; border-color: #f0d9d5; }
+.danger-button:hover:not(:disabled) { background: #fbece9; }
+.app-shell[data-theme='dark'] .danger-button { color: #efaaa3; background: #382624; border-color: #5c3935; }
+.app-shell[data-theme='dark'] .danger-button:hover:not(:disabled) { background: #462d29; }
+.app-shell[data-theme='dark'] .custom-mapping-row input.text-input { color: #e1e8e2; background: #222724; border-color: #39413b; }
+.app-shell[data-theme='dark'] .student-roster-table th, .app-shell[data-theme='dark'] .import-preview-table th { white-space: nowrap; }
 .inline-form { display: flex; align-items: center; gap: 8px; }
 .grades-toolbar { gap: 18px; }
 .grades-toolbar .inline-form { width: min(390px, 52%); }

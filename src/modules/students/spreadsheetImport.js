@@ -7,9 +7,13 @@ const idHeaders = [
   'cedula', 'cedula de identidad', 'documento', 'documento de identidad', 'identificacion',
   'numero de documento', 'numero de identificacion', 'dni', 'identity document', 'id number',
   'student id', 'student number', 'document number', 'identification', 'codigo', 'code',
-  'carnet', 'numero de cedula', 'ci', 'c i'
+  'carnet', 'numero de cedula', 'ci', 'c i', 'id'
 ];
 const guardianHeaders = ['acudiente', 'nombre acudiente', 'nombre del acudiente', 'responsable', 'tutor', 'nombre tutor'];
+const secondGuardianHeaders = [
+  'acudiente 2', 'segundo acudiente', 'nombre acudiente 2', 'nombre del acudiente 2',
+  'segundo responsable', 'segundo tutor', 'second guardian', 'guardian 2'
+];
 const conditionHeaders = [
   'condicion especial', 'condicion', 'necesidad especial', 'observacion medica',
   'condicion medica', 'special condition', 'special needs'
@@ -27,9 +31,12 @@ function normalizeHeader(value) {
 function headerKind(value) {
   const normalized = normalizeHeader(value);
   if (/\b(telefono|tel|celular|movil|phone)\b/.test(normalized) &&
-      /\b(acudiente|responsable|tutor|guardian|parent)\b/.test(normalized)) {
+      (/\b(acudiente|responsable|tutor|guardian|parent)\b/.test(normalized) || /\b(1|2|uno|dos)\b/.test(normalized))) {
     return /\b(2|dos|segundo|segunda)\b/.test(normalized) ? 'guardianPhone2' : 'guardianPhone';
   }
+  if (secondGuardianHeaders.includes(normalized) ||
+      /\b(segundo|segunda|2)\b.*\b(acudiente|responsable|tutor|guardian)\b/.test(normalized) ||
+      /\b(acudiente|responsable|tutor|guardian)\b.*\b(2|dos)\b/.test(normalized)) return 'guardian2';
   if (guardianHeaders.includes(normalized) || /\b(acudiente|responsable|tutor)\b/.test(normalized)) return 'guardian';
   if (conditionHeaders.includes(normalized) || /\b(condicion especial|necesidad especial)\b/.test(normalized)) return 'specialCondition';
   if (surnameHeaders.includes(normalized) || /\b(apellido|apellidos)\b/.test(normalized)) return 'surname';
@@ -52,6 +59,7 @@ function getHeaderSuggestion(rows) {
         idColumn,
         surnameColumn: matches.indexOf('surname'),
         guardianColumn: matches.indexOf('guardian'),
+        guardian2Column: matches.indexOf('guardian2'),
         guardianPhoneColumn: matches.indexOf('guardianPhone'),
         guardianPhone2Column: matches.indexOf('guardianPhone2'),
         specialConditionColumn: matches.indexOf('specialCondition'),
@@ -110,6 +118,7 @@ function guessColumns(rows, headerRow) {
     surnameColumn: -1,
     idColumn: id && id.id >= 0.5 ? id.column : -1,
     guardianColumn: -1,
+    guardian2Column: -1,
     guardianPhoneColumn: phoneCandidates[0]?.column ?? -1,
     guardianPhone2Column: phoneCandidates[1]?.column ?? -1,
     specialConditionColumn: -1
@@ -153,6 +162,7 @@ export async function readStudentWorkbook(file) {
           idColumn: suggestion.idColumn,
           surnameColumn: suggestion.surnameColumn,
           guardianColumn: suggestion.guardianColumn,
+          guardian2Column: suggestion.guardian2Column,
           guardianPhoneColumn: suggestion.guardianPhoneColumn,
           guardianPhone2Column: suggestion.guardianPhone2Column,
           specialConditionColumn: suggestion.specialConditionColumn
@@ -183,6 +193,7 @@ export function getSuggestedColumns(sheet, headerRow) {
       surnameColumn: sheet.surnameColumn,
       idColumn: sheet.idColumn,
       guardianColumn: sheet.guardianColumn,
+      guardian2Column: sheet.guardian2Column,
       guardianPhoneColumn: sheet.guardianPhoneColumn,
       guardianPhone2Column: sheet.guardianPhone2Column,
       specialConditionColumn: sheet.specialConditionColumn
@@ -198,6 +209,7 @@ export function getSuggestedColumns(sheet, headerRow) {
       surnameColumn: headers.findIndex((value) => headerKind(value) === 'surname'),
       idColumn: headerIdColumn >= 0 ? headerIdColumn : guesses.idColumn,
       guardianColumn: headers.findIndex((value) => headerKind(value) === 'guardian'),
+      guardian2Column: headers.findIndex((value) => headerKind(value) === 'guardian2'),
       guardianPhoneColumn: headers.findIndex((value) => headerKind(value) === 'guardianPhone'),
       guardianPhone2Column: headers.findIndex((value) => headerKind(value) === 'guardianPhone2'),
       specialConditionColumn: headers.findIndex((value) => headerKind(value) === 'specialCondition')
@@ -210,11 +222,12 @@ function fieldValue(row, column) {
   return column < 0 ? '' : normalizedName(row[column]);
 }
 
-function importRecord(row, nameColumn, surnameColumn, idColumn, guardianColumn, guardianPhoneColumn, guardianPhone2Column, specialConditionColumn, customMappings) {
+function importRecord(row, nameColumn, surnameColumn, idColumn, guardianColumn, guardian2Column, guardianPhoneColumn, guardianPhone2Column, specialConditionColumn, customMappings) {
   return {
     name: joinStudentName(row, nameColumn, surnameColumn),
     code: fieldValue(row, idColumn),
     guardian: fieldValue(row, guardianColumn),
+    guardian2: fieldValue(row, guardian2Column),
     guardianPhone: fieldValue(row, guardianPhoneColumn),
     guardianPhone2: fieldValue(row, guardianPhone2Column),
     specialCondition: fieldValue(row, specialConditionColumn),
@@ -224,24 +237,24 @@ function importRecord(row, nameColumn, surnameColumn, idColumn, guardianColumn, 
   };
 }
 
-export function getImportPreview(sheet, headerRow, nameColumn, surnameColumn, idColumn, guardianColumn, guardianPhoneColumn, guardianPhone2Column, specialConditionColumn, customMappings = []) {
+export function getImportPreview(sheet, headerRow, nameColumn, surnameColumn, idColumn, guardianColumn, guardian2Column, guardianPhoneColumn, guardianPhone2Column, specialConditionColumn, customMappings = []) {
   if (nameColumn < 0) return [];
   return sheet.rows
     .slice(headerRow + 1)
     .map((row) => importRecord(
-      row, nameColumn, surnameColumn, idColumn, guardianColumn,
+      row, nameColumn, surnameColumn, idColumn, guardianColumn, guardian2Column,
       guardianPhoneColumn, guardianPhone2Column, specialConditionColumn, customMappings
     ))
     .filter((student) => looksLikeName(student.name))
     .slice(0, 8);
 }
 
-export function getImportRecords(sheet, headerRow, nameColumn, surnameColumn, idColumn, guardianColumn, guardianPhoneColumn, guardianPhone2Column, specialConditionColumn, customMappings = []) {
+export function getImportRecords(sheet, headerRow, nameColumn, surnameColumn, idColumn, guardianColumn, guardian2Column, guardianPhoneColumn, guardianPhone2Column, specialConditionColumn, customMappings = []) {
   if (nameColumn < 0) throw new Error('Selecciona la columna que contiene los nombres.');
   return sheet.rows
     .slice(headerRow + 1)
     .map((row) => importRecord(
-      row, nameColumn, surnameColumn, idColumn, guardianColumn,
+      row, nameColumn, surnameColumn, idColumn, guardianColumn, guardian2Column,
       guardianPhoneColumn, guardianPhone2Column, specialConditionColumn, customMappings
     ))
     .filter((student) => looksLikeName(student.name))
@@ -249,8 +262,10 @@ export function getImportRecords(sheet, headerRow, nameColumn, surnameColumn, id
       name: student.name,
       code: student.code || null,
       guardian: student.guardian || null,
+      guardian2: student.guardian2 || null,
       guardianPhone: student.guardianPhone || null,
       guardianPhone2: student.guardianPhone2 || null,
-      specialCondition: student.specialCondition || null
+      specialCondition: student.specialCondition || null,
+      customFields: student.customFields
     }));
 }

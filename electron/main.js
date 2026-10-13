@@ -20,6 +20,7 @@ function optionalString(value, field, maxLength) {
 function studentContactFields(input) {
   return {
     guardian: optionalString(input?.guardian, 'Guardian name', 200),
+    guardian2: optionalString(input?.guardian2, 'Second guardian name', 200),
     guardianPhone: optionalString(input?.guardianPhone, 'Guardian phone', 40),
     guardianPhone2: optionalString(input?.guardianPhone2, 'Second guardian phone', 40),
     specialCondition: optionalString(input?.specialCondition, 'Special condition', 300)
@@ -48,7 +49,7 @@ function registerHandlers() {
   ipcMain.handle('students:list', () =>
     database.prepare(`
       SELECT id, name, code, guardian, guardian_phone AS guardianPhone,
-        guardian_phone2 AS guardianPhone2, special_condition AS specialCondition,
+        guardian2, guardian_phone2 AS guardianPhone2, special_condition AS specialCondition,
         custom_fields AS customFields
       FROM students ORDER BY name COLLATE NOCASE
     `).all().map(parseStudent)
@@ -60,9 +61,9 @@ function registerHandlers() {
     const contact = studentContactFields(input);
     const id = randomUUID();
     database.prepare(`
-      INSERT INTO students (id, name, code, guardian, guardian_phone, guardian_phone2, special_condition)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(id, name, code, contact.guardian, contact.guardianPhone, contact.guardianPhone2, contact.specialCondition);
+      INSERT INTO students (id, name, code, guardian, guardian2, guardian_phone, guardian_phone2, special_condition)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, name, code, contact.guardian, contact.guardian2, contact.guardianPhone, contact.guardianPhone2, contact.specialCondition);
     return { id, name, code, ...contact, customFields: {} };
   });
 
@@ -89,32 +90,76 @@ function registerHandlers() {
     if (!Array.isArray(records) || records.length > 500) {
       throw new TypeError('Student records must be a list of at most 500 entries.');
     }
+    const findByName = database.prepare('SELECT * FROM students WHERE name = ? COLLATE NOCASE');
+    const findByCode = database.prepare('SELECT * FROM students WHERE code = ?');
     const insert = database.prepare(`
-      INSERT OR IGNORE INTO students
-        (id, name, code, guardian, guardian_phone, guardian_phone2, special_condition, custom_fields)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO students
+        (id, name, code, guardian, guardian2, guardian_phone, guardian_phone2, special_condition, custom_fields)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const update = database.prepare(`
+      UPDATE students SET
+        name = ?, code = COALESCE(?, code), guardian = COALESCE(?, guardian),
+        guardian2 = COALESCE(?, guardian2), guardian_phone = COALESCE(?, guardian_phone),
+        guardian_phone2 = COALESCE(?, guardian_phone2),
+        special_condition = COALESCE(?, special_condition), custom_fields = ?
+      WHERE id = ?
     `);
     const importMany = database.transaction((values) => {
       const added = [];
+      const updated = [];
       for (const record of values) {
         const name = assertString(record?.name, 'Student name');
         const code = optionalString(record?.code, 'Student code', 50);
         const contact = studentContactFields(record);
         const customFields = studentCustomFields(record);
-        const id = randomUUID();
-        const result = insert.run(
-          id,
-          name,
-          code,
-          contact.guardian,
-          contact.guardianPhone,
-          contact.guardianPhone2,
-          contact.specialCondition,
-          JSON.stringify(customFields)
-        );
-        if (result.changes) added.push({ id, name, code, ...contact, customFields });
+        const existing = findByName.get(name) || (code ? findByCode.get(code) : null);
+        if (existing) {
+          const existingCustomFields = JSON.parse(existing.custom_fields);
+          const mergedCustomFields = { ...existingCustomFields };
+          for (const [label, value] of Object.entries(customFields)) {
+            if (value != null) mergedCustomFields[label] = value;
+          }
+          const merged = {
+            id: existing.id,
+            name,
+            code: code || existing.code,
+            guardian: contact.guardian || existing.guardian,
+            guardian2: contact.guardian2 || existing.guardian2,
+            guardianPhone: contact.guardianPhone || existing.guardian_phone,
+            guardianPhone2: contact.guardianPhone2 || existing.guardian_phone2,
+            specialCondition: contact.specialCondition || existing.special_condition,
+            customFields: mergedCustomFields
+          };
+          update.run(
+            name,
+            code,
+            contact.guardian,
+            contact.guardian2,
+            contact.guardianPhone,
+            contact.guardianPhone2,
+            contact.specialCondition,
+            JSON.stringify(mergedCustomFields),
+            existing.id
+          );
+          updated.push(merged);
+        } else {
+          const id = randomUUID();
+          insert.run(
+            id,
+            name,
+            code,
+            contact.guardian,
+            contact.guardian2,
+            contact.guardianPhone,
+            contact.guardianPhone2,
+            contact.specialCondition,
+            JSON.stringify(customFields)
+          );
+          added.push({ id, name, code, ...contact, customFields });
+        }
       }
-      return added;
+      return { added, updated };
     });
     return importMany(records);
   });

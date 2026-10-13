@@ -26,11 +26,19 @@ export const useClassroomStore = create((set) => ({
     return added.length;
   },
   importStudents: async (records) => {
-    const added = await classroomService.importStudents(records);
-    set((state) => ({
-      students: [...state.students, ...added].sort((a, b) => a.name.localeCompare(b.name))
-    }));
-    return added.length;
+    const response = await classroomService.importStudents(records);
+    const result = Array.isArray(response)
+      ? { added: response, updated: [] }
+      : response;
+    if (!Array.isArray(result?.added) || !Array.isArray(result?.updated)) {
+      throw new Error('La respuesta de importación no tiene un formato válido. Cierra y vuelve a abrir la aplicación para actualizarla.');
+    }
+    set((state) => {
+      const imported = new Map(state.students.map((student) => [student.id, student]));
+      for (const student of [...result.added, ...result.updated]) imported.set(student.id, student);
+      return { students: [...imported.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+    });
+    return { added: result.added.length, updated: result.updated.length };
   },
   clearStudents: async () => {
     const result = await classroomService.clearStudents();

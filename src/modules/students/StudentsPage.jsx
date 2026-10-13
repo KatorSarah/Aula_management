@@ -37,6 +37,7 @@ export default function StudentsPage() {
   const [surnameColumn, setSurnameColumn] = useState(-1);
   const [idColumn, setIdColumn] = useState(-1);
   const [guardianColumn, setGuardianColumn] = useState(-1);
+  const [guardian2Column, setGuardian2Column] = useState(-1);
   const [guardianPhoneColumn, setGuardianPhoneColumn] = useState(-1);
   const [guardianPhone2Column, setGuardianPhone2Column] = useState(-1);
   const [specialConditionColumn, setSpecialConditionColumn] = useState(-1);
@@ -50,11 +51,13 @@ export default function StudentsPage() {
     () => students.filter((student) => student.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())),
     [students, search]
   );
+  const customFieldNames = [...new Set(students.flatMap((student) => Object.keys(student.customFields || {})))];
   const sheet = sheets[selectedSheet];
   const columns = sheet ? getImportColumns(sheet, headerRow) : [];
   const preview = sheet ? getImportPreview(
     sheet, headerRow, nameColumn, surnameColumn, idColumn,
-    guardianColumn, guardianPhoneColumn, guardianPhone2Column, specialConditionColumn, customMappings
+    guardianColumn, guardian2Column, guardianPhoneColumn, guardianPhone2Column,
+    specialConditionColumn, customMappings
   ) : [];
   const headerRows = sheet ? sheet.rows
     .map((row, index) => ({ row, index }))
@@ -70,6 +73,7 @@ export default function StudentsPage() {
     setSurnameColumn(nextSheet.surnameColumn);
     setIdColumn(nextSheet.idColumn);
     setGuardianColumn(nextSheet.guardianColumn);
+    setGuardian2Column(nextSheet.guardian2Column);
     setGuardianPhoneColumn(nextSheet.guardianPhoneColumn);
     setGuardianPhone2Column(nextSheet.guardianPhone2Column);
     setSpecialConditionColumn(nextSheet.specialConditionColumn);
@@ -84,6 +88,7 @@ export default function StudentsPage() {
     setSurnameColumn(suggested.surnameColumn);
     setIdColumn(suggested.idColumn);
     setGuardianColumn(suggested.guardianColumn);
+    setGuardian2Column(suggested.guardian2Column);
     setGuardianPhoneColumn(suggested.guardianPhoneColumn);
     setGuardianPhone2Column(suggested.guardianPhone2Column);
     setSpecialConditionColumn(suggested.specialConditionColumn);
@@ -109,6 +114,7 @@ export default function StudentsPage() {
       setSurnameColumn(parsedSheets[0].surnameColumn);
       setIdColumn(parsedSheets[0].idColumn);
       setGuardianColumn(parsedSheets[0].guardianColumn);
+      setGuardian2Column(parsedSheets[0].guardian2Column);
       setGuardianPhoneColumn(parsedSheets[0].guardianPhoneColumn);
       setGuardianPhone2Column(parsedSheets[0].guardianPhone2Column);
       setSpecialConditionColumn(parsedSheets[0].specialConditionColumn);
@@ -125,7 +131,8 @@ export default function StudentsPage() {
     try {
       const records = getImportRecords(
         sheet, headerRow, nameColumn, surnameColumn, idColumn,
-        guardianColumn, guardianPhoneColumn, guardianPhone2Column, specialConditionColumn, customMappings
+        guardianColumn, guardian2Column, guardianPhoneColumn, guardianPhone2Column,
+        specialConditionColumn, customMappings
       );
       if (!records.length) {
         setFormError('No se encontraron nombres válidos con la columna seleccionada.');
@@ -137,6 +144,7 @@ export default function StudentsPage() {
       }
       if (records.some((record) =>
         record.name.length > 200 || record.code?.length > 50 || record.guardian?.length > 200 ||
+        record.guardian2?.length > 200 ||
         record.guardianPhone?.length > 40 || record.guardianPhone2?.length > 40 ||
         record.specialCondition?.length > 300 ||
         Object.entries(record.customFields).some(([label, value]) => label.length > 50 || value.length > 500)
@@ -154,8 +162,8 @@ export default function StudentsPage() {
         return;
       }
       setImporting(true);
-      const count = await importStudents(records);
-      setNotice(`Importación terminada: ${count} agregados, ${records.length - count} duplicados omitidos.`);
+      const result = await importStudents(records);
+      setNotice(`Importación terminada: ${result.added} estudiantes nuevos y ${result.updated} registros existentes actualizados.`);
       setSheets([]);
     } catch (importError) {
       setFormError(importError.message || 'No se pudo importar la lista.');
@@ -245,6 +253,7 @@ export default function StudentsPage() {
           <ColumnSelect label="Columna de apellidos (opcional)" value={surnameColumn} columns={columns} onChange={setSurnameColumn} optional placeholder="No combinar apellidos" />
           <ColumnSelect label="Columna de cédula" value={idColumn} columns={columns} onChange={setIdColumn} optional placeholder="No importar cédula" />
           <ColumnSelect label="Acudiente (opcional)" value={guardianColumn} columns={columns} onChange={setGuardianColumn} optional />
+          <ColumnSelect label="Acudiente 2 (opcional)" value={guardian2Column} columns={columns} onChange={setGuardian2Column} optional />
           <ColumnSelect label="Teléfono del acudiente 1" value={guardianPhoneColumn} columns={columns} onChange={setGuardianPhoneColumn} optional />
           <ColumnSelect label="Teléfono del acudiente 2" value={guardianPhone2Column} columns={columns} onChange={setGuardianPhone2Column} optional />
           <ColumnSelect label="Condición especial" value={specialConditionColumn} columns={columns} onChange={setSpecialConditionColumn} optional />
@@ -259,11 +268,11 @@ export default function StudentsPage() {
           { id: crypto.randomUUID(), label: '', column: -1 }
         ])}>＋ Agregar campo personalizado</button>
         <div className="table-wrap import-preview-table">
-          <table><thead><tr><th>NOMBRE</th><th>CÉDULA</th><th>ACUDIENTE</th><th>TELÉFONO 1</th><th>TELÉFONO 2</th><th>CONDICIÓN ESPECIAL</th>{customMappings.map((item) => <th key={item.id}>{item.label || 'CAMPO NUEVO'}</th>)}</tr></thead><tbody>
+          <table><thead><tr><th>ESTUDIANTE</th><th>ID</th><th>ACUDIENTE</th><th>TELÉFONO 1</th><th>ACUDIENTE 2</th><th>TELÉFONO 2</th>{customMappings.map((item) => <th key={item.id}>{item.label || 'CAMPO NUEVO'}</th>)}</tr></thead><tbody>
             {preview.length ? preview.map((student, index) => <tr key={`${student.name}-${index}`}>
               <td>{student.name}</td><td className="mono muted">{student.code || '—'}</td>
               <td>{student.guardian || '—'}</td><td className="mono muted">{student.guardianPhone || '—'}</td>
-              <td className="mono muted">{student.guardianPhone2 || '—'}</td><td>{student.specialCondition || '—'}</td>
+              <td>{student.guardian2 || '—'}</td><td className="mono muted">{student.guardianPhone2 || '—'}</td>
               {customMappings.map((item) => <td key={item.id}>{student.customFields[item.label.trim()] || '—'}</td>)}
             </tr>) :
               <tr><td colSpan={6 + customMappings.length} className="empty-state">No se encontraron nombres para previsualizar. Revisa la columna seleccionada.</td></tr>}
@@ -286,20 +295,21 @@ export default function StudentsPage() {
           </div>
           <div className="table-wrap">
             <table className="student-roster-table">
-              <thead><tr><th>STUDENT</th><th>CÉDULA</th><th>ACUDIENTE</th><th>TELÉFONO 1</th><th>TELÉFONO 2</th><th>CONDICIÓN ESPECIAL</th><th aria-label="Actions" /></tr></thead>
+              <thead><tr><th>ESTUDIANTE</th><th>ID</th><th>ACUDIENTE</th><th>TELÉFONO 1</th><th>ACUDIENTE 2</th><th>TELÉFONO 2</th>{customFieldNames.map((label) => <th key={label}>{label}</th>)}<th aria-label="Actions" /></tr></thead>
               <tbody>
-                {loading ? <tr><td colSpan="7" className="empty-state">Loading roster…</td></tr> :
+                {loading ? <tr><td colSpan={7 + customFieldNames.length} className="empty-state">Loading roster…</td></tr> :
                   filteredStudents.length ? filteredStudents.map((student) => (
                     <tr key={student.id}>
                       <td><span className="student-avatar">{student.name.trim().charAt(0).toLocaleUpperCase()}</span><span className="student-name">{student.name}</span></td>
                       <td className="mono muted">{student.code || '—'}</td>
                       <td>{student.guardian || '—'}</td>
                       <td className="mono muted">{student.guardianPhone || '—'}</td>
+                      <td>{student.guardian2 || '—'}</td>
                       <td className="mono muted">{student.guardianPhone2 || '—'}</td>
-                      <td>{student.specialCondition || '—'}</td>
+                      {customFieldNames.map((label) => <td key={label}>{student.customFields?.[label] || '—'}</td>)}
                       <td className="actions-cell"><button className="icon-button danger-text" aria-label={`Remove ${student.name}`} title={`Remove ${student.name}`} onClick={() => deleteStudent(student)}>×</button></td>
                     </tr>
-                  )) : <tr><td colSpan="7" className="empty-state">{search ? 'No students match your search.' : 'No students yet. Add your first student to get started.'}</td></tr>}
+                  )) : <tr><td colSpan={7 + customFieldNames.length} className="empty-state">{search ? 'No students match your search.' : 'No students yet. Add your first student to get started.'}</td></tr>}
               </tbody>
             </table>
           </div>
