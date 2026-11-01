@@ -14,7 +14,8 @@ function assertString(value, field, maxLength = 200) {
       'Guardian name': 'El nombre del acudiente', 'Second guardian name': 'El nombre del segundo acudiente',
       'Guardian phone': 'El teléfono del acudiente', 'Second guardian phone': 'El teléfono del segundo acudiente',
       'Special condition': 'La condición especial', 'Custom field name': 'El nombre del campo personalizado',
-      'Activity name': 'El nombre de la actividad', 'Group name': 'El nombre del grupo', 'Group id': 'El identificador del grupo',
+      'Activity name': 'El nombre de la actividad', 'Activity id': 'El identificador de la actividad',
+      'Group name': 'El nombre del grupo', 'Group id': 'El identificador del grupo',
       'Roulette option': 'La opción de la ruleta', 'Setting key': 'La clave de configuración'
     };
     throw new TypeError(`${labels[field] || field} no puede estar vacío y debe tener máximo ${maxLength} caracteres.`);
@@ -46,7 +47,7 @@ function studentCustomFields(input) {
   if (entries.length > 30) throw new TypeError('Cada estudiante puede tener máximo 30 campos personalizados.');
   return Object.fromEntries(entries.map(([rawLabel, rawValue]) => {
     const label = assertString(rawLabel, 'Custom field name', 50);
-    const value = optionalString(rawValue, `Value for ${label}`, 500);
+    const value = optionalString(rawValue, `Valor para ${label}`, 500);
     return [label, value];
   }));
 }
@@ -476,11 +477,11 @@ function registerHandlers() {
 
 function assertDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw new TypeError('Date must use YYYY-MM-DD format.');
+    throw new TypeError('La fecha debe usar el formato AAAA-MM-DD.');
   }
   const parsed = new Date(`${value}T00:00:00Z`);
   if (Number.isNaN(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== value) {
-    throw new TypeError('Date is invalid.');
+    throw new TypeError('La fecha no es válida.');
   }
   return value;
 }
