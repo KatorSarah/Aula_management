@@ -27,7 +27,22 @@ function openDatabase(databasePath) {
       database.exec(fs.readFileSync(path.join(migrationsPath, migration), 'utf8'));
       recordMigration.run(migration);
     });
-    runMigration();
+    try {
+      runMigration();
+    } catch (error) {
+      database.close();
+      throw new Error(`No se pudo aplicar la migración ${migration}: ${error.message}`, { cause: error });
+    }
+  }
+  const integrity = database.pragma('quick_check')[0]?.quick_check;
+  if (integrity !== 'ok') {
+    database.close();
+    throw new Error(`La base de datos no superó la comprobación de integridad: ${integrity || 'sin resultado'}.`);
+  }
+  const foreignKeyErrors = database.pragma('foreign_key_check');
+  if (foreignKeyErrors.length) {
+    database.close();
+    throw new Error(`La base de datos contiene ${foreignKeyErrors.length} relaciones inválidas.`);
   }
   return database;
 }

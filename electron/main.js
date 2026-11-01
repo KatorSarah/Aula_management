@@ -1,13 +1,23 @@
 const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { openDatabase } = require('./database/db');
+const { createBackup, restoreBackup, createExportRows, createWorkbookBuffer } = require('./database/dataTransfer');
 
 let database;
 
 function assertString(value, field, maxLength = 200) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > maxLength) {
-    throw new TypeError(`${field} must be a non-empty string of at most ${maxLength} characters.`);
+    const labels = {
+      'Student name': 'El nombre del estudiante', 'Student code': 'La cédula', 'Student id': 'El identificador del estudiante',
+      'Guardian name': 'El nombre del acudiente', 'Second guardian name': 'El nombre del segundo acudiente',
+      'Guardian phone': 'El teléfono del acudiente', 'Second guardian phone': 'El teléfono del segundo acudiente',
+      'Special condition': 'La condición especial', 'Custom field name': 'El nombre del campo personalizado',
+      'Activity name': 'El nombre de la actividad', 'Group name': 'El nombre del grupo', 'Group id': 'El identificador del grupo',
+      'Roulette option': 'La opción de la ruleta', 'Setting key': 'La clave de configuración'
+    };
+    throw new TypeError(`${labels[field] || field} no puede estar vacío y debe tener máximo ${maxLength} caracteres.`);
   }
   return value.trim();
 }
@@ -30,10 +40,10 @@ function studentContactFields(input) {
 function studentCustomFields(input) {
   const fields = input?.customFields ?? {};
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
-    throw new TypeError('Custom student fields must be an object.');
+    throw new TypeError('Los campos personalizados deben ser un objeto.');
   }
   const entries = Object.entries(fields);
-  if (entries.length > 30) throw new TypeError('A student can have at most 30 custom fields.');
+  if (entries.length > 30) throw new TypeError('Cada estudiante puede tener máximo 30 campos personalizados.');
   return Object.fromEntries(entries.map(([rawLabel, rawValue]) => {
     const label = assertString(rawLabel, 'Custom field name', 50);
     const value = optionalString(rawValue, `Value for ${label}`, 500);
@@ -45,8 +55,29 @@ function parseStudent(row) {
   return { ...row, customFields: JSON.parse(row.customFields) };
 }
 
+function isTrustedUrl(rawUrl) {
+  try {
+    const url = new URL(rawUrl);
+    if (!app.isPackaged) return url.origin === 'http://127.0.0.1:5173';
+    return url.protocol === 'file:' && url.pathname.endsWith('/dist/index.html');
+  } catch {
+    return false;
+  }
+}
+
+function assertTrustedSender(event) {
+  if (!isTrustedUrl(event.senderFrame?.url || event.sender.getURL())) {
+    throw new Error('Solicitud IPC rechazada: origen no confiable.');
+  }
+}
+
 function registerHandlers() {
-  ipcMain.handle('students:list', () =>
+  const handle = (channel, callback) => ipcMain.handle(channel, (event, ...args) => {
+    assertTrustedSender(event);
+    return callback(event, ...args);
+  });
+
+  handle('students:list', () =>
     database.prepare(`
       SELECT id, name, code, guardian, guardian_phone AS guardianPhone,
         guardian2, guardian_phone2 AS guardianPhone2, special_condition AS specialCondition,
@@ -55,7 +86,7 @@ function registerHandlers() {
     `).all().map(parseStudent)
   );
 
-  ipcMain.handle('students:add', (_event, input) => {
+  handle('students:add', (_event, input) => {
     const name = assertString(input?.name, 'Student name');
     const code = input?.code == null || input.code === '' ? null : assertString(input.code, 'Student code', 50);
     const contact = studentContactFields(input);
@@ -67,9 +98,9 @@ function registerHandlers() {
     return { id, name, code, ...contact, customFields: {} };
   });
 
-  ipcMain.handle('students:addMany', (_event, names) => {
+  handle('students:addMany', (_event, names) => {
     if (!Array.isArray(names) || names.length > 500) {
-      throw new TypeError('Student names must be a list of at most 500 entries.');
+      throw new TypeError('La lista debe contener máximo 500 estudiantes.');
     }
     const insert = database.prepare('INSERT OR IGNORE INTO students (id, name) VALUES (?, ?)');
     const addMany = database.transaction((values) => {
@@ -86,9 +117,9 @@ function registerHandlers() {
     return addMany(names);
   });
 
-  ipcMain.handle('students:importMany', (_event, records) => {
+  handle('students:importMany', (_event, records) => {
     if (!Array.isArray(records) || records.length > 500) {
-      throw new TypeError('Student records must be a list of at most 500 entries.');
+      throw new TypeError('La importación debe contener máximo 500 estudiantes.');
     }
     const findByName = database.prepare('SELECT * FROM students WHERE name = ? COLLATE NOCASE');
     const findByCode = database.prepare('SELECT * FROM students WHERE code = ?');
@@ -164,7 +195,32 @@ function registerHandlers() {
     return importMany(records);
   });
 
-  ipcMain.handle('students:clearAll', () => {
+  handle('students:update', (_event, idInput, input) => {
+    const id = assertString(idInput, 'Student id', 50);
+    const name = assertString(input?.name, 'Student name');
+    const code = optionalString(input?.code, 'Student code', 50);
+    const contact = studentContactFields(input);
+    const customFields = studentCustomFields(input);
+    let result;
+    try {
+      result = database.prepare(`
+        UPDATE students SET name = ?, code = ?, guardian = ?, guardian2 = ?, guardian_phone = ?,
+          guardian_phone2 = ?, special_condition = ?, custom_fields = ? WHERE id = ?
+      `).run(name, code, contact.guardian, contact.guardian2, contact.guardianPhone, contact.guardianPhone2,
+        contact.specialCondition, JSON.stringify(customFields), id);
+    } catch (error) {
+      if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') throw new Error('Ya existe un estudiante con ese nombre o cédula.');
+      throw error;
+    }
+    if (!result.changes) throw new Error('No se encontró el estudiante.');
+    return parseStudent(database.prepare(`
+      SELECT id, name, code, guardian, guardian_phone AS guardianPhone,
+        guardian2, guardian_phone2 AS guardianPhone2, special_condition AS specialCondition,
+        custom_fields AS customFields FROM students WHERE id = ?
+    `).get(id));
+  });
+
+  handle('students:clearAll', () => {
     const clear = database.transaction(() => {
       database.prepare('DELETE FROM groups').run();
       const result = database.prepare('DELETE FROM students').run();
@@ -173,21 +229,21 @@ function registerHandlers() {
     return { removed: clear() };
   });
 
-  ipcMain.handle('students:remove', (_event, studentId) => {
+  handle('students:remove', (_event, studentId) => {
     const id = assertString(studentId, 'Student id', 50);
     const result = database.prepare('DELETE FROM students WHERE id = ?').run(id);
     return { removed: result.changes > 0 };
   });
 
-  ipcMain.handle('attendance:get', (_event, date) => {
+  handle('attendance:get', (_event, date) => {
     const validDate = assertDate(date);
     return database.prepare('SELECT student_id AS studentId, status FROM attendance WHERE date = ?').all(validDate);
   });
 
-  ipcMain.handle('attendance:save', (_event, date, entries) => {
+  handle('attendance:save', (_event, date, entries) => {
     const validDate = assertDate(date);
     if (!Array.isArray(entries) || entries.length > 500) {
-      throw new TypeError('Attendance entries must be a list of at most 500 records.');
+      throw new TypeError('La asistencia debe contener máximo 500 registros.');
     }
     const clearDate = database.prepare('DELETE FROM attendance WHERE date = ?');
     const insert = database.prepare('INSERT INTO attendance (date, student_id, status) VALUES (?, ?, ?)');
@@ -195,7 +251,7 @@ function registerHandlers() {
       clearDate.run(validDate);
       for (const entry of records) {
         const studentId = assertString(entry?.studentId, 'Student id', 50);
-        if (!['p', 'a', 't'].includes(entry?.status)) throw new TypeError('Invalid attendance status.');
+        if (!['p', 'a', 't'].includes(entry?.status)) throw new TypeError('El estado de asistencia no es válido.');
         insert.run(validDate, studentId, entry.status);
       }
     });
@@ -203,47 +259,47 @@ function registerHandlers() {
     return { saved: entries.length };
   });
 
-  ipcMain.handle('attendance:dates', () =>
+  handle('attendance:dates', () =>
     database.prepare('SELECT DISTINCT date FROM attendance ORDER BY date DESC LIMIT 30').all().map((row) => row.date)
   );
 
-  ipcMain.handle('attendance:report', (_event, studentId) => {
+  handle('attendance:report', (_event, studentId) => {
     const id = assertString(studentId, 'Student id', 50);
     return database.prepare(`
       SELECT date, status FROM attendance WHERE student_id = ? ORDER BY date DESC
     `).all(id);
   });
 
-  ipcMain.handle('grades:activities', () =>
+  handle('grades:activities', () =>
     database.prepare('SELECT id, name FROM activities ORDER BY created_at, name COLLATE NOCASE').all()
   );
 
-  ipcMain.handle('grades:createActivity', (_event, input) => {
+  handle('grades:createActivity', (_event, input) => {
     const name = assertString(input?.name, 'Activity name');
     const id = randomUUID();
     database.prepare('INSERT INTO activities (id, name) VALUES (?, ?)').run(id, name);
     return { id, name };
   });
 
-  ipcMain.handle('grades:renameActivity', (_event, activityId, rawName) => {
+  handle('grades:renameActivity', (_event, activityId, rawName) => {
     const id = assertString(activityId, 'Activity id', 50);
     const name = assertString(rawName, 'Activity name');
     const result = database.prepare('UPDATE activities SET name = ? WHERE id = ?').run(name, id);
-    if (!result.changes) throw new Error('Activity was not found.');
+    if (!result.changes) throw new Error('No se encontró la actividad.');
     return { id, name };
   });
 
-  ipcMain.handle('grades:deleteActivity', (_event, activityId) => {
+  handle('grades:deleteActivity', (_event, activityId) => {
     const id = assertString(activityId, 'Activity id', 50);
     database.prepare('DELETE FROM activities WHERE id = ?').run(id);
     return { removed: true };
   });
 
-  ipcMain.handle('grades:list', () =>
+  handle('grades:list', () =>
     database.prepare('SELECT student_id AS studentId, activity_id AS activityId, score FROM grades').all()
   );
 
-  ipcMain.handle('grades:set', (_event, studentId, activityId, score) => {
+  handle('grades:set', (_event, studentId, activityId, score) => {
     const student = assertString(studentId, 'Student id', 50);
     const activity = assertString(activityId, 'Activity id', 50);
     if (score === null || score === '') {
@@ -252,7 +308,7 @@ function registerHandlers() {
     }
     const numericScore = Number(score);
     if (!Number.isFinite(numericScore) || numericScore < 0 || numericScore > 5) {
-      throw new TypeError('Grade must be a number from 0 to 5.');
+      throw new TypeError('La calificación debe ser un número entre 0 y 5.');
     }
     database.prepare(`
       INSERT INTO grades (student_id, activity_id, score) VALUES (?, ?, ?)
@@ -261,7 +317,7 @@ function registerHandlers() {
     return { saved: true };
   });
 
-  ipcMain.handle('groups:list', () => {
+  handle('groups:list', () => {
     const groups = database.prepare('SELECT id, name FROM groups ORDER BY created_at, name').all();
     const members = database.prepare(`
       SELECT gm.group_id AS groupId, s.id, s.name
@@ -275,10 +331,10 @@ function registerHandlers() {
     return [...byGroup.values()];
   });
 
-  ipcMain.handle('groups:save', (_event, input) => {
+  handle('groups:save', (_event, input) => {
     const name = assertString(input?.name, 'Group name');
     if (!Array.isArray(input?.studentIds) || input.studentIds.length > 500) {
-      throw new TypeError('Group members must be a list of at most 500 students.');
+      throw new TypeError('Un grupo puede tener máximo 500 estudiantes.');
     }
     const studentIds = [...new Set(input.studentIds.map((id) => assertString(id, 'Student id', 50)))];
     const id = input.id ? assertString(input.id, 'Group id', 50) : randomUUID();
@@ -298,42 +354,123 @@ function registerHandlers() {
     `).all(...studentIds) };
   });
 
-  ipcMain.handle('groups:remove', (_event, groupId) => {
+  handle('groups:remove', (_event, groupId) => {
     const id = assertString(groupId, 'Group id', 50);
     database.prepare('DELETE FROM groups WHERE id = ?').run(id);
     return { removed: true };
   });
 
-  ipcMain.handle('tools:options', () =>
+  handle('tools:options', () =>
     database.prepare('SELECT id, value FROM roulette_options ORDER BY id').all()
   );
 
-  ipcMain.handle('tools:addOption', (_event, rawValue) => {
+  handle('tools:addOption', (_event, rawValue) => {
     const value = assertString(rawValue, 'Roulette option', 100);
     const result = database.prepare('INSERT INTO roulette_options (value) VALUES (?)').run(value);
     return { id: Number(result.lastInsertRowid), value };
   });
 
-  ipcMain.handle('tools:removeOption', (_event, optionId) => {
+  handle('tools:removeOption', (_event, optionId) => {
     const id = Number(optionId);
-    if (!Number.isInteger(id) || id < 1) throw new TypeError('Option id is invalid.');
+    if (!Number.isInteger(id) || id < 1) throw new TypeError('El identificador de la opción no es válido.');
     database.prepare('DELETE FROM roulette_options WHERE id = ?').run(id);
     return { removed: true };
   });
 
-  ipcMain.handle('settings:get', (_event, key) => {
+  handle('settings:get', (_event, key) => {
     const safeKey = assertString(key, 'Setting key', 100);
     return database.prepare('SELECT value FROM classroom_config WHERE key = ?').get(safeKey)?.value ?? null;
   });
 
-  ipcMain.handle('settings:set', (_event, key, rawValue) => {
+  handle('settings:set', (_event, key, rawValue) => {
     const safeKey = assertString(key, 'Setting key', 100);
-    const value = assertString(rawValue, 'Setting value', 500);
+    if (typeof rawValue !== 'string' || rawValue.length > 500) throw new TypeError('El valor de configuración no es válido.');
+    const value = rawValue.trim();
     database.prepare(`
       INSERT INTO classroom_config (key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
     `).run(safeKey, value);
     return value;
+  });
+
+  handle('participation:list', () => database.prepare(`
+    SELECT s.id AS studentId, s.name, COALESCE(p.points, 0) AS points
+    FROM students s LEFT JOIN participation p ON p.student_id = s.id
+    ORDER BY s.name COLLATE NOCASE
+  `).all());
+
+  handle('participation:set', (_event, studentId, rawPoints) => {
+    const id = assertString(studentId, 'Student id', 50);
+    const points = Number(rawPoints);
+    if (!Number.isInteger(points) || points < 0 || points > 100000) {
+      throw new TypeError('Los puntos deben ser un entero entre 0 y 100000.');
+    }
+    database.prepare(`
+      INSERT INTO participation (student_id, points) VALUES (?, ?)
+      ON CONFLICT(student_id) DO UPDATE SET points = excluded.points
+    `).run(id, points);
+    return { studentId: id, points };
+  });
+
+  handle('dashboard:get', () => {
+    const totalStudents = database.prepare('SELECT COUNT(*) AS count FROM students').get().count;
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const attendance = database.prepare(`
+      SELECT COUNT(*) AS marked, SUM(CASE WHEN status IN ('p', 't') THEN 1 ELSE 0 END) AS attended
+      FROM attendance WHERE date = ?
+    `).get(today);
+    const average = database.prepare('SELECT AVG(score) AS average FROM grades').get().average;
+    const topStudents = database.prepare(`
+      SELECT s.id, s.name, COALESCE(p.points, 0) AS points FROM students s
+      LEFT JOIN participation p ON p.student_id = s.id
+      WHERE COALESCE(p.points, 0) > 0 ORDER BY points DESC, s.name COLLATE NOCASE LIMIT 5
+    `).all();
+    return {
+      totalStudents,
+      attendancePercent: attendance.marked ? Math.round((attendance.attended / attendance.marked) * 100) : null,
+      groupAverage: average == null ? null : Number(average.toFixed(2)),
+      topStudents
+    };
+  });
+
+  for (const kind of ['attendance', 'grades', 'groups']) {
+    handle(`export:${kind}`, async () => {
+      const labels = { attendance: 'asistencias', grades: 'calificaciones', groups: 'grupos' };
+      const { canceled, filePath } = await dialog.showSaveDialog({
+        title: `Exportar ${labels[kind]}`,
+        defaultPath: `aula-${labels[kind]}.xlsx`,
+        filters: [{ name: 'Libro de Excel', extensions: ['xlsx'] }]
+      });
+      if (canceled || !filePath) return { canceled: true };
+      const rows = createExportRows(database, kind);
+      fs.writeFileSync(filePath, createWorkbookBuffer(rows, labels[kind]));
+      return { canceled: false, filePath, rows: rows.length };
+    });
+  }
+
+  handle('backup:export', async () => {
+    const { canceled, filePath } = await dialog.showSaveDialog({
+      title: 'Guardar respaldo', defaultPath: 'aula-respaldo.json',
+      filters: [{ name: 'Respaldo JSON', extensions: ['json'] }]
+    });
+    if (canceled || !filePath) return { canceled: true };
+    fs.writeFileSync(filePath, JSON.stringify(createBackup(database), null, 2), 'utf8');
+    return { canceled: false, filePath };
+  });
+
+  handle('backup:restore', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      title: 'Seleccionar respaldo', properties: ['openFile'],
+      filters: [{ name: 'Respaldo JSON', extensions: ['json'] }]
+    });
+    if (canceled || !filePaths[0]) return { canceled: true };
+    const stats = fs.statSync(filePaths[0]);
+    if (stats.size > 20 * 1024 * 1024) throw new TypeError('El archivo supera el máximo permitido de 20 MB.');
+    let backup;
+    try { backup = JSON.parse(fs.readFileSync(filePaths[0], 'utf8')); }
+    catch { throw new TypeError('El archivo JSON no se puede leer.'); }
+    return { canceled: false, restored: restoreBackup(database, backup) };
   });
 }
 
@@ -363,6 +500,11 @@ function createWindow() {
     }
   });
 
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event, url) => {
+    if (!isTrustedUrl(url)) event.preventDefault();
+  });
+
   if (!app.isPackaged) {
     window.loadURL('http://127.0.0.1:5173');
   } else {
@@ -377,10 +519,10 @@ app.whenReady().then(() => {
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  }).catch((error) => {
-    dialog.showErrorBox('Aula Management could not start', error.message);
-    app.quit();
   });
+}).catch((error) => {
+  dialog.showErrorBox('Aula Management no pudo iniciar', error.message || String(error));
+  app.quit();
 });
 
 app.on('window-all-closed', () => {

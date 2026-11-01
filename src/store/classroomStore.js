@@ -11,12 +11,20 @@ export const useClassroomStore = create((set) => ({
       const students = await classroomService.listStudents();
       set({ students, loading: false });
     } catch (error) {
-      set({ loading: false, error: error.message || 'Unable to load students.' });
+      set({ loading: false, error: error.message || 'No se pudieron cargar los estudiantes.' });
     }
   },
   addStudent: async (studentInput) => {
     const student = await classroomService.addStudent(studentInput);
     set((state) => ({ students: [...state.students, student].sort((a, b) => a.name.localeCompare(b.name)) }));
+  },
+  updateStudent: async (id, studentInput) => {
+    const updated = await classroomService.updateStudent(id, studentInput);
+    set((state) => ({
+      students: state.students.map((student) => student.id === id ? updated : student)
+        .sort((a, b) => a.name.localeCompare(b.name))
+    }));
+    return updated;
   },
   addStudents: async (names) => {
     const added = await classroomService.addStudents(names);

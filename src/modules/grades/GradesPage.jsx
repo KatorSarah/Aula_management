@@ -11,19 +11,23 @@ export default function GradesPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
+  const [participation, setParticipation] = useState([]);
+  const [exporting, setExporting] = useState(false);
 
   async function loadGrades() {
     setLoading(true);
     setError('');
     try {
-      const [activityRows, gradeRows] = await Promise.all([
+      const [activityRows, gradeRows, participationRows] = await Promise.all([
         classroomService.listActivities(),
-        classroomService.listGrades()
+        classroomService.listGrades(),
+        classroomService.listParticipation()
       ]);
       setActivities(activityRows);
       setGrades(Object.fromEntries(gradeRows.map((grade) => [`${grade.studentId}:${grade.activityId}`, grade.score])));
+      setParticipation(participationRows);
     } catch (loadError) {
-      setError(loadError.message || 'Could not load grades.');
+      setError(loadError.message || 'No se pudieron cargar las calificaciones.');
     } finally {
       setLoading(false);
     }
@@ -43,15 +47,15 @@ export default function GradesPage() {
       const activity = await classroomService.createActivity(activityName);
       setActivities((current) => [...current, activity]);
       setActivityName('');
-      setNotice('Activity added.');
+      setNotice('Actividad agregada.');
     } catch (saveError) {
-      setError(saveError.message || 'Could not add activity.');
+      setError(saveError.message || 'No se pudo agregar la actividad.');
     }
   }
 
   async function updateGrade(studentId, activityId, rawValue) {
     if (rawValue !== '' && (!Number.isFinite(Number(rawValue)) || Number(rawValue) < 0 || Number(rawValue) > 5)) {
-      setError('Grades must be from 0 to 5.');
+      setError('Las calificaciones deben estar entre 0 y 5.');
       return;
     }
     setError('');
@@ -64,43 +68,63 @@ export default function GradesPage() {
         else next[key] = Number(rawValue);
         return next;
       });
-      setNotice('Grade saved.');
+      setNotice('Calificación guardada.');
     } catch (saveError) {
-      setError(saveError.message || 'Could not save grade.');
+      setError(saveError.message || 'No se pudo guardar la calificación.');
     }
   }
 
   async function removeActivity(activity) {
-    if (!window.confirm(`Delete "${activity.name}" and its grades?`)) return;
+    if (!window.confirm(`¿Eliminar "${activity.name}" y sus calificaciones?`)) return;
     setError('');
     try {
       await classroomService.deleteActivity(activity.id);
       setActivities((current) => current.filter((item) => item.id !== activity.id));
       setGrades((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !key.endsWith(`:${activity.id}`))));
     } catch (removeError) {
-      setError(removeError.message || 'Could not delete activity.');
+      setError(removeError.message || 'No se pudo eliminar la actividad.');
     }
+  }
+
+  async function changeParticipation(studentId, delta) {
+    const current = participation.find((item) => item.studentId === studentId)?.points || 0;
+    const points = Math.max(0, current + delta);
+    try {
+      const saved = await classroomService.setParticipation(studentId, points);
+      setParticipation((items) => items.map((item) => item.studentId === studentId ? { ...item, points: saved.points } : item));
+      setNotice('Puntos de participación guardados.');
+      setError('');
+    } catch (saveError) { setError(saveError.message || 'No se pudieron guardar los puntos.'); }
+  }
+
+  async function exportGrades() {
+    setExporting(true);
+    try {
+      const result = await classroomService.exportGrades();
+      if (!result.canceled) setNotice(`Se exportaron ${result.rows} estudiantes.`);
+    } catch (exportError) { setError(exportError.message || 'No se pudieron exportar las calificaciones.'); }
+    finally { setExporting(false); }
   }
 
   return (
     <>
-      <PageHeading title="Grades" subtitle="Create activities and record scores from 0 to 5." />
+      <PageHeading title="Calificaciones" subtitle="Crea actividades y registra notas de 0 a 5."><button className="button secondary" onClick={exportGrades} disabled={exporting}>{exporting ? 'Exportando…' : 'Exportar Excel'}</button></PageHeading>
       <section className="panel grades-panel">
         <div className="panel-header grades-toolbar">
-          <div><h2>Gradebook</h2><p>{activities.length} activities · {students.length} students</p></div>
+          <div><h2>Libro de calificaciones</h2><p>{activities.length} actividades · {students.length} estudiantes</p></div>
           <form className="inline-form" onSubmit={addActivity}>
-            <input className="text-input" aria-label="Activity name" maxLength="200" placeholder="New activity name" value={activityName} onChange={(event) => setActivityName(event.target.value)} />
-            <button className="button primary" type="submit" disabled={!activityName.trim()}>Add activity <span>＋</span></button>
+            <input className="text-input" aria-label="Nombre de actividad" maxLength="200" placeholder="Nueva actividad" value={activityName} onChange={(event) => setActivityName(event.target.value)} />
+            <button className="button primary" type="submit" disabled={!activityName.trim()}>Agregar actividad <span>＋</span></button>
           </form>
         </div>
         {error && <div className="message error" role="alert">{error}</div>}
         {notice && <div className="message success" role="status">{notice}</div>}
-        {loading ? <div className="empty-state">Loading grades…</div> : !students.length ? (
-          <div className="empty-state">Add students before entering grades.</div>
+        {loading ? <div className="empty-state">Cargando calificaciones…</div> : !students.length ? (
+          <div className="empty-state">Agrega estudiantes antes de registrar calificaciones.</div>
         ) : (
           <div className="table-wrap">
             <table className="grade-table">
-              <thead><tr><th>STUDENT</th>{activities.map((activity) => <th key={activity.id}><div className="activity-heading"><span>{activity.name}</span><button className="icon-button" aria-label={`Delete ${activity.name}`} onClick={() => removeActivity(activity)}>×</button></div></th>)}<th>AVERAGE</th></tr></thead>
+              <thead><tr><th>ESTUDIANTE</th>{activities.map((activity) => <th key={activity.id}><div className="activity-heading"><span>{activity.name}</span><button className="icon-button" aria-label={`Eliminar ${activity.name}`} onClick={() => removeActivity(activity)}>×</button></div></th>)}<th>PROMEDIO</th></tr></thead>
               <tbody>{students.map((student) => <tr key={student.id}>
                 <td><span className="student-avatar">{student.name.trim().charAt(0).toLocaleUpperCase()}</span><span className="student-name">{student.name}</span></td>
                 {activities.map((activity) => {
@@ -113,9 +137,16 @@ export default function GradesPage() {
                 <td className="grade-average">{averages[student.id] == null ? '—' : averages[student.id].toFixed(2)}</td>
               </tr>)}</tbody>
             </table>
-            {!activities.length && <div className="empty-state">Add your first activity to start the gradebook.</div>}
+            {!activities.length && <div className="empty-state">Agrega tu primera actividad para comenzar.</div>}
           </div>
         )}
+      </section>
+      <section className="panel participation-panel">
+        <div className="panel-header"><div><h2>Participación</h2><p>Reconoce la participación con puntos acumulables.</p></div></div>
+        {students.length ? <div className="participation-list">{students.map((student) => {
+          const points = participation.find((item) => item.studentId === student.id)?.points || 0;
+          return <div className="participation-row" key={student.id}><span>{student.name}</span><div className="participation-controls"><button className="button secondary" aria-label={`Restar punto a ${student.name}`} disabled={!points} onClick={() => changeParticipation(student.id, -1)}>−</button><strong>{points}</strong><button className="button secondary" aria-label={`Sumar punto a ${student.name}`} onClick={() => changeParticipation(student.id, 1)}>＋</button></div></div>;
+        })}</div> : <div className="empty-state">Agrega estudiantes para registrar participación.</div>}
       </section>
     </>
   );

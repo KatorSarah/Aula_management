@@ -26,6 +26,7 @@ export default function StudentsPage() {
   const importStudents = useClassroomStore((state) => state.importStudents);
   const removeStudent = useClassroomStore((state) => state.removeStudent);
   const clearStudents = useClassroomStore((state) => state.clearStudents);
+  const updateStudent = useClassroomStore((state) => state.updateStudent);
   const fileInput = useRef(null);
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
@@ -46,6 +47,8 @@ export default function StudentsPage() {
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
   const [formError, setFormError] = useState('');
+  const [editingStudent, setEditingStudent] = useState(null);
+  const [editData, setEditData] = useState(null);
 
   const filteredStudents = useMemo(
     () => students.filter((student) => student.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())),
@@ -180,9 +183,9 @@ export default function StudentsPage() {
       await addStudent({ name, code });
       setName('');
       setCode('');
-      setNotice('Student added.');
+      setNotice('Estudiante agregado.');
     } catch (saveError) {
-      setFormError(saveError.message || 'Could not add student.');
+      setFormError(saveError.message || 'No se pudo agregar el estudiante.');
     }
   }
 
@@ -192,26 +195,53 @@ export default function StudentsPage() {
     setNotice('');
     const names = bulkNames.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
     if (!names.length) {
-      setFormError('Enter at least one student name.');
+      setFormError('Escribe al menos un nombre.');
       return;
     }
     try {
       const count = await addStudents(names);
       setBulkNames('');
-      setNotice(`${count} student${count === 1 ? '' : 's'} added. Duplicate names were skipped.`);
+      setNotice(`Se agregaron ${count} estudiantes. Los nombres duplicados se omitieron.`);
     } catch (saveError) {
-      setFormError(saveError.message || 'Could not import students.');
+      setFormError(saveError.message || 'No se pudo importar la lista de estudiantes.');
     }
   }
 
   async function deleteStudent(student) {
-    if (!window.confirm(`Remove ${student.name}? Their attendance and grades will also be removed.`)) return;
+    if (!window.confirm(`¿Eliminar a ${student.name}? También se eliminarán su asistencia y calificaciones.`)) return;
     setFormError('');
     try {
       await removeStudent(student.id);
-      setNotice(`${student.name} removed.`);
+      setNotice(`Se eliminó a ${student.name}.`);
     } catch (saveError) {
-      setFormError(saveError.message || 'Could not remove student.');
+      setFormError(saveError.message || 'No se pudo eliminar el estudiante.');
+    }
+  }
+
+  function startEditing(student) {
+    setEditingStudent(student);
+    setEditData({
+      name: student.name,
+      code: student.code || '',
+      guardian: student.guardian || '',
+      guardianPhone: student.guardianPhone || '',
+      guardian2: student.guardian2 || '',
+      guardianPhone2: student.guardianPhone2 || '',
+      specialCondition: student.specialCondition || '',
+      customFields: { ...(student.customFields || {}) }
+    });
+  }
+
+  async function saveStudentEdit(event) {
+    event.preventDefault();
+    setFormError('');
+    try {
+      await updateStudent(editingStudent.id, editData);
+      setNotice('Datos del estudiante actualizados.');
+      setEditingStudent(null);
+      setEditData(null);
+    } catch (saveError) {
+      setFormError(saveError.message || 'No se pudo actualizar el estudiante.');
     }
   }
 
@@ -233,12 +263,24 @@ export default function StudentsPage() {
 
   return (
     <>
-      <PageHeading title="Students" subtitle="Manage your classroom roster." />
+      <PageHeading title="Estudiantes" subtitle="Administra la lista de tu curso." />
       {formError && <div className="message error global-error" role="alert">{formError}</div>}
       {notice && <div className="message success global-error" role="status">{notice}</div>}
+      {editingStudent && editData && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingStudent(null); }}>
+        <section className="panel student-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-student-title">
+          <div className="panel-header"><div><h2 id="edit-student-title">Editar estudiante</h2><p>{editingStudent.name}</p></div><button type="button" className="icon-button" aria-label="Cerrar" onClick={() => setEditingStudent(null)}>×</button></div>
+          <form onSubmit={saveStudentEdit}>
+            <div className="student-edit-grid">
+              {[['name', 'Nombre completo', 200], ['code', 'Cédula', 50], ['guardian', 'Acudiente 1', 200], ['guardianPhone', 'Teléfono 1', 40], ['guardian2', 'Acudiente 2', 200], ['guardianPhone2', 'Teléfono 2', 40], ['specialCondition', 'Condición especial', 300]].map(([key, label, maxLength]) => <label key={key} className="field-label">{label}<input className="text-input" maxLength={maxLength} value={editData[key]} onChange={(event) => setEditData((current) => ({ ...current, [key]: event.target.value }))} /></label>)}
+              {Object.entries(editData.customFields).map(([label, value]) => <label key={label} className="field-label">{label}<input className="text-input" maxLength="500" value={value || ''} onChange={(event) => setEditData((current) => ({ ...current, customFields: { ...current.customFields, [label]: event.target.value } }))} /></label>)}
+            </div>
+            <div className="dialog-actions"><button type="button" className="button secondary" onClick={() => setEditingStudent(null)}>Cancelar</button><button className="button primary" type="submit" disabled={!editData.name.trim()}>Guardar cambios</button></div>
+          </form>
+        </section>
+      </div>}
       {sheet && <section className="panel import-preview-panel">
         <div className="import-preview-heading">
-          <div><div className="panel-kicker">IMPORT PREVIEW</div><h2>Revisa y asigna las columnas</h2><p>{sheet.name} · Vista previa de hasta 8 registros</p></div>
+          <div><div className="panel-kicker">VISTA PREVIA DE IMPORTACIÓN</div><h2>Revisa y asigna las columnas</h2><p>{sheet.name} · Vista previa de hasta 8 registros</p></div>
           <button type="button" className="icon-button" aria-label="Cerrar importación" onClick={() => setSheets([])}>×</button>
         </div>
         <div className="import-mapping">
@@ -285,19 +327,19 @@ export default function StudentsPage() {
       <div className="student-layout">
         <section className="panel roster-panel">
           <div className="panel-header">
-            <div><h2>Class roster</h2><p>{students.length} student{students.length === 1 ? '' : 's'}</p></div>
+            <div><h2>Lista del curso</h2><p>{students.length} {students.length === 1 ? 'estudiante' : 'estudiantes'}</p></div>
             <div className="roster-toolbar">
             <button type="button" className="button danger-button" onClick={deleteRoster} disabled={!students.length}>Borrar lista</button>
             <button type="button" className="button secondary import-open-button" onClick={() => fileInput.current?.click()}>Importar lista <span>↥</span></button>
               <input ref={fileInput} className="visually-hidden" type="file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.ods" aria-label="Seleccionar archivo Excel o CSV" onChange={selectFile} />
-              <label className="search-box"><span>⌕</span><input aria-label="Search students" placeholder="Search students" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+              <label className="search-box"><span>⌕</span><input aria-label="Buscar estudiantes" placeholder="Buscar estudiantes" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
             </div>
           </div>
           <div className="table-wrap">
             <table className="student-roster-table">
-              <thead><tr><th>ESTUDIANTE</th><th>ID</th><th>ACUDIENTE</th><th>TELÉFONO 1</th><th>ACUDIENTE 2</th><th>TELÉFONO 2</th>{customFieldNames.map((label) => <th key={label}>{label}</th>)}<th aria-label="Actions" /></tr></thead>
+              <thead><tr><th>ESTUDIANTE</th><th>ID</th><th>ACUDIENTE</th><th>TELÉFONO 1</th><th>ACUDIENTE 2</th><th>TELÉFONO 2</th>{customFieldNames.map((label) => <th key={label}>{label}</th>)}<th aria-label="Acciones" /></tr></thead>
               <tbody>
-                {loading ? <tr><td colSpan={7 + customFieldNames.length} className="empty-state">Loading roster…</td></tr> :
+                {loading ? <tr><td colSpan={7 + customFieldNames.length} className="empty-state">Cargando lista…</td></tr> :
                   filteredStudents.length ? filteredStudents.map((student) => (
                     <tr key={student.id}>
                       <td><span className="student-avatar">{student.name.trim().charAt(0).toLocaleUpperCase()}</span><span className="student-name">{student.name}</span></td>
@@ -307,9 +349,9 @@ export default function StudentsPage() {
                       <td>{student.guardian2 || '—'}</td>
                       <td className="mono muted">{student.guardianPhone2 || '—'}</td>
                       {customFieldNames.map((label) => <td key={label}>{student.customFields?.[label] || '—'}</td>)}
-                      <td className="actions-cell"><button className="icon-button danger-text" aria-label={`Remove ${student.name}`} title={`Remove ${student.name}`} onClick={() => deleteStudent(student)}>×</button></td>
+                      <td className="actions-cell"><button className="icon-button" aria-label={`Editar ${student.name}`} title="Editar" onClick={() => startEditing(student)}>✎</button><button className="icon-button danger-text" aria-label={`Eliminar ${student.name}`} title="Eliminar" onClick={() => deleteStudent(student)}>×</button></td>
                     </tr>
-                  )) : <tr><td colSpan={7 + customFieldNames.length} className="empty-state">{search ? 'No students match your search.' : 'No students yet. Add your first student to get started.'}</td></tr>}
+                  )) : <tr><td colSpan={7 + customFieldNames.length} className="empty-state">{search ? 'Ningún estudiante coincide con la búsqueda.' : 'Todavía no hay estudiantes. Agrega el primero para comenzar.'}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -317,23 +359,23 @@ export default function StudentsPage() {
 
         <aside className="roster-actions">
           <section className="panel action-panel">
-            <div className="panel-kicker">QUICK ADD</div>
-            <h2>Add a student</h2>
+            <div className="panel-kicker">AGREGAR RÁPIDO</div>
+            <h2>Agregar estudiante</h2>
             <form onSubmit={submitStudent}>
-              <label className="field-label" htmlFor="student-name">Full name</label>
-              <input id="student-name" className="text-input" autoComplete="off" maxLength="200" placeholder="e.g. Alex Morgan" value={name} onChange={(event) => setName(event.target.value)} />
-              <label className="field-label student-code-label" htmlFor="student-code">Cédula <span>(optional)</span></label>
-              <input id="student-code" className="text-input" autoComplete="off" maxLength="50" placeholder="Document number" value={code} onChange={(event) => setCode(event.target.value)} />
-              <button className="button primary full-button" type="submit" disabled={!name.trim()}>Add student <span>＋</span></button>
+              <label className="field-label" htmlFor="student-name">Nombre completo</label>
+              <input id="student-name" className="text-input" autoComplete="off" maxLength="200" placeholder="p. ej., Ana Pérez" value={name} onChange={(event) => setName(event.target.value)} />
+              <label className="field-label student-code-label" htmlFor="student-code">Cédula <span>(opcional)</span></label>
+              <input id="student-code" className="text-input" autoComplete="off" maxLength="50" placeholder="Número de documento" value={code} onChange={(event) => setCode(event.target.value)} />
+              <button className="button primary full-button" type="submit" disabled={!name.trim()}>Agregar estudiante <span>＋</span></button>
             </form>
           </section>
           <section className="panel action-panel">
-            <div className="panel-kicker">QUICK PASTE</div>
-            <h2>Paste a name list</h2>
-            <p className="help-copy">Add one student per line. Names already on the roster are skipped.</p>
+            <div className="panel-kicker">PEGAR LISTA</div>
+            <h2>Pegar lista de nombres</h2>
+            <p className="help-copy">Escribe un estudiante por línea. Se omitirán los nombres que ya estén en la lista.</p>
             <form onSubmit={submitBulk}>
-              <textarea className="text-input bulk-input" aria-label="Student names, one per line" placeholder={'Alex Morgan\nJamie Lee\nSam Taylor'} value={bulkNames} onChange={(event) => setBulkNames(event.target.value)} />
-              <button className="button secondary full-button" type="submit" disabled={!bulkNames.trim()}>Import names <span>↗</span></button>
+              <textarea className="text-input bulk-input" aria-label="Nombres de estudiantes, uno por línea" placeholder={'Ana Pérez\nJuan Rojas\nSofía Díaz'} value={bulkNames} onChange={(event) => setBulkNames(event.target.value)} />
+              <button className="button secondary full-button" type="submit" disabled={!bulkNames.trim()}>Importar nombres <span>↗</span></button>
             </form>
           </section>
         </aside>

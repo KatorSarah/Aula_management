@@ -11,9 +11,10 @@ export default function GroupsPage() {
   const [groupSize, setGroupSize] = useState(4);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    classroomService.listGroups().then(setGroups).catch((loadError) => setError(loadError.message || 'Could not load groups.'));
+    classroomService.listGroups().then(setGroups).catch((loadError) => setError(loadError.message || 'No se pudieron cargar los grupos.'));
   }, []);
 
   function toggleStudent(studentId) {
@@ -27,10 +28,10 @@ export default function GroupsPage() {
     try {
       const saved = await classroomService.saveGroup({ name, studentIds });
       setGroups((current) => [...current.filter((group) => group.id !== saved.id), saved]);
-      setNotice(`${saved.name} saved.`);
+      setNotice(`Se guardó ${saved.name}.`);
       return true;
     } catch (saveError) {
-      setError(saveError.message || 'Could not save group.');
+      setError(saveError.message || 'No se pudo guardar el grupo.');
       return false;
     }
   }
@@ -49,7 +50,11 @@ export default function GroupsPage() {
 
   async function randomize() {
     if (!students.length) return;
-    const shuffled = [...students].sort(() => Math.random() - 0.5);
+    const shuffled = [...students];
+    for (let index = shuffled.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+    }
     const size = Math.max(2, Math.min(50, Number(groupSize) || 2));
     const chunks = Array.from({ length: Math.ceil(shuffled.length / size) }, (_, index) =>
       shuffled.slice(index * size, (index + 1) * size)
@@ -60,55 +65,65 @@ export default function GroupsPage() {
         classroomService.saveGroup({ name: `Random group ${index + 1}`, studentIds: chunk.map((student) => student.id) })
       ));
       setGroups((current) => [...current.filter((group) => !created.some((item) => item.id === group.id)), ...created]);
-      setNotice(`${created.length} random group${created.length === 1 ? '' : 's'} created.`);
+      setNotice(`Se ${created.length === 1 ? 'creó' : 'crearon'} ${created.length} ${created.length === 1 ? 'grupo aleatorio' : 'grupos aleatorios'}.`);
     } catch (saveError) {
-      setError(saveError.message || 'Could not create random groups.');
+      setError(saveError.message || 'No se pudieron crear los grupos aleatorios.');
     }
   }
 
   async function removeGroup(group) {
-    if (!window.confirm(`Delete "${group.name}"?`)) return;
+    if (!window.confirm(`¿Eliminar el grupo "${group.name}"?`)) return;
     try {
       await classroomService.removeGroup(group.id);
       setGroups((current) => current.filter((item) => item.id !== group.id));
     } catch (removeError) {
-      setError(removeError.message || 'Could not delete group.');
+      setError(removeError.message || 'No se pudo eliminar el grupo.');
     }
+  }
+
+  async function exportGroups() {
+    setExporting(true);
+    setError('');
+    try {
+      const result = await classroomService.exportGroups();
+      if (!result.canceled) setNotice(`Se exportaron ${result.rows} integrantes de grupos.`);
+    } catch (exportError) { setError(exportError.message || 'No se pudieron exportar los grupos.'); }
+    finally { setExporting(false); }
   }
 
   return (
     <>
-      <PageHeading title="Groups" subtitle="Create groups by hand or shuffle your class." />
+      <PageHeading title="Grupos" subtitle="Forma grupos manualmente o distribuye el curso al azar."><button className="button secondary" onClick={exportGroups} disabled={exporting}>{exporting ? 'Exportando…' : 'Exportar Excel'}</button></PageHeading>
       {error && <div className="message error global-error" role="alert">{error}</div>}
       {notice && <div className="message success global-error" role="status">{notice}</div>}
       <div className="groups-layout">
         <div className="groups-main">
           <section className="panel group-list-panel">
-            <div className="panel-header"><div><h2>Your groups</h2><p>{groups.length} saved groups</p></div></div>
+            <div className="panel-header"><div><h2>Grupos guardados</h2><p>{groups.length} grupos</p></div></div>
             {groups.length ? <div className="saved-groups">{groups.map((group) => <article className="group-card" key={group.id}>
-              <header><div><span className="group-icon">◉</span><strong>{group.name}</strong><small>{group.students.length} students</small></div><button className="icon-button" aria-label={`Delete ${group.name}`} onClick={() => removeGroup(group)}>×</button></header>
+              <header><div><span className="group-icon">◉</span><strong>{group.name}</strong><small>{group.students.length} estudiantes</small></div><button className="icon-button" aria-label={`Eliminar ${group.name}`} onClick={() => removeGroup(group)}>×</button></header>
               <div className="member-list">{group.students.map((student) => <span className="member-chip" key={student.id}>{student.name}</span>)}</div>
-            </article>)}</div> : <div className="empty-state">No groups created yet.</div>}
+            </article>)}</div> : <div className="empty-state">Todavía no se han creado grupos.</div>}
           </section>
         </div>
         <aside className="groups-actions">
           <section className="panel action-panel">
-            <div className="panel-kicker">RANDOM GROUPS</div><h2>Shuffle the class</h2>
-            <p className="help-copy">Students are distributed into groups of this size. The last group may be smaller.</p>
-            <label className="field-label" htmlFor="group-size">Students per group</label>
+            <div className="panel-kicker">GRUPOS ALEATORIOS</div><h2>Distribuir el curso</h2>
+            <p className="help-copy">Se crearán grupos de este tamaño. El último puede quedar más pequeño.</p>
+            <label className="field-label" htmlFor="group-size">Estudiantes por grupo</label>
             <input id="group-size" className="text-input" type="number" min="2" max="50" value={groupSize} onChange={(event) => setGroupSize(event.target.value)} />
-            <button className="button primary full-button" onClick={randomize} disabled={!students.length}>Generate groups <span>⤨</span></button>
+            <button className="button primary full-button" onClick={randomize} disabled={!students.length}>Crear grupos <span>⤨</span></button>
           </section>
           <section className="panel action-panel">
-            <div className="panel-kicker">MANUAL GROUP</div><h2>Build a group</h2>
+            <div className="panel-kicker">GRUPO MANUAL</div><h2>Crear un grupo</h2>
             <form onSubmit={addManualGroup}>
-              <label className="field-label" htmlFor="group-name">Group name</label>
-              <input id="group-name" className="text-input" maxLength="200" placeholder="e.g. Team Alpha" value={groupName} onChange={(event) => setGroupName(event.target.value)} />
+              <label className="field-label" htmlFor="group-name">Nombre del grupo</label>
+              <input id="group-name" className="text-input" maxLength="200" placeholder="p. ej., Equipo Alfa" value={groupName} onChange={(event) => setGroupName(event.target.value)} />
               <div className="student-picker">
                 {students.map((student) => <label key={student.id}><input type="checkbox" checked={selected.includes(student.id)} onChange={() => toggleStudent(student.id)} />{student.name}</label>)}
-                {!students.length && <p className="muted">Add students to your roster first.</p>}
+                {!students.length && <p className="muted">Primero agrega estudiantes a la lista.</p>}
               </div>
-              <button className="button secondary full-button" type="submit" disabled={!groupName.trim() || !selected.length}>Save group <span>＋</span></button>
+              <button className="button secondary full-button" type="submit" disabled={!groupName.trim() || !selected.length}>Guardar grupo <span>＋</span></button>
             </form>
           </section>
         </aside>

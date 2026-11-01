@@ -12,7 +12,7 @@ export const useSettingsStore = create((set) => ({
       if (savedTheme !== theme) await classroomService.setSetting('theme', theme);
       set({ theme, loaded: true, error: '' });
     } catch (error) {
-      set({ loaded: true, error: error.message || 'Unable to load appearance settings.' });
+      set({ loaded: true, error: error.message || 'No se pudo cargar la apariencia.' });
     }
   },
   setTheme: async (theme) => {

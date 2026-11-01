@@ -1,28 +1,42 @@
 # Aula Management
 
-An offline-first classroom management desktop app built with Electron, React, Vite, and SQLite. All classroom data is stored locally in the operating system's Electron `userData` directory.
+Aplicación de escritorio para administrar un curso. Funciona sin conexión y guarda toda la información en SQLite dentro de la carpeta local de datos de Electron.
 
-## Development
+## Requisitos
+
+- Node.js LTS y npm
+- Windows para generar el instalador `.exe` de esta configuración
+
+## Desarrollo
 
 ```sh
-npm install --ignore-scripts
+npm ci --ignore-scripts
 npm run setup
 npm run electron:dev
 ```
 
-The setup step downloads the Electron runtime and rebuilds `better-sqlite3` for Electron. `npm run dev` starts only the Vite renderer. `npm run build` builds the production renderer; `npm start` opens the built app in Electron.
+`npm run setup` prepara Electron y recompila `better-sqlite3` para la versión de Electron instalada. `npm run dev` inicia solo Vite. La aplicación de escritorio no necesita conexión a internet.
 
-## Current implementation
+## Verificación y distribución
 
-- Student roster: add individual students, paste a newline-delimited list, search, remove students, clear a roster with confirmation, and import Excel/CSV lists with automatic column mapping and preview for student name, ID, two guardians and their phones, and custom fields.
-- Attendance: mark present, absent, or late for a selected date; save and revisit recent attendance dates.
-- Grades: create activities and maintain a 0–5 gradebook with per-student averages.
-- Groups: manually assign students or generate randomized groups by size.
-- Class Tools: countdown timer, random student picker, and a locally persisted roulette.
-- Appearance: dark by default, with a light theme option saved in the local database.
-- SQLite initial schema includes students, attendance, grades, activities, participation, roulette options, classroom settings, and groups.
-- The renderer accesses data only through the context-isolated preload IPC bridge.
-- SQLite migrations run once and preserve existing classroom data when adding the second guardian and custom fields.
-- Re-importing a matching student updates provided values, including the second guardian; blank cells preserve previously saved values.
+```sh
+npm test
+npm run build
+npm run pack
+npm run dist:win
+```
 
-The database is created at `app.getPath('userData')/database.db`, not in the installation directory. No remote server or network-hosted assets are required.
+El instalador de Windows se genera en `release/`. Los recursos de la interfaz se empaquetan con la aplicación; los datos permanecen en `app.getPath('userData')/database.db` y no se guardan en la carpeta de instalación.
+
+## Funciones
+
+- Lista de estudiantes con importación de Excel/CSV, búsqueda y edición de datos de contacto.
+- Asistencia diaria e informe por estudiante.
+- Calificaciones de 0 a 5, promedios y participación con puntos.
+- Grupos manuales y aleatorios.
+- Exportación Excel de asistencia, calificaciones y grupos.
+- Respaldo JSON y restauración con validación transaccional.
+- Temporizador, selector aleatorio de estudiantes y ruleta personalizable.
+- Resumen del curso y datos del aula configurables.
+
+Toda comunicación entre la interfaz y SQLite pasa por el puente IPC aislado de Electron. No se requiere servidor ni se cargan recursos remotos.

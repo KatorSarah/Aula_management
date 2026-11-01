@@ -8,8 +8,11 @@
     "dev": "vite",
     "electron:dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on tcp:5173 && electron .\"",
     "build": "vite build",
+    "test": "node scripts/run-tests.js",
     "setup": "npm rebuild electron && electron-builder install-app-deps",
-    "start": "electron ."
+    "start": "electron .",
+    "pack": "npm run build && electron-builder --dir",
+    "dist:win": "npm run build && electron-builder --win nsis"
   },
   "dependencies": {
     "better-sqlite3": "^11.8.1",
@@ -30,17 +33,21 @@
   "build": {
     "appId": "local.aulamanagement.desktop",
     "productName": "Aula Management",
+    "electronDist": "node_modules/electron/dist",
     "directories": {
       "output": "release"
     },
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "!electron/**/*.test.js",
       "package.json"
     ],
     "asarUnpack": [
       "node_modules/better-sqlite3/**/*"
     ],
-    "npmRebuild": true
+    "npmRebuild": true,
+    "win": { "target": ["nsis"], "signAndEditExecutable": false },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
   }
 }

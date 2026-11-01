@@ -22,7 +22,7 @@ export default function ClassToolsPage() {
   useEffect(() => {
     classroomService.listRouletteOptions()
       .then(setOptions)
-      .catch((loadError) => setError(loadError.message || 'Could not load roulette options.'));
+      .catch((loadError) => setError(loadError.message || 'No se pudieron cargar las opciones de la ruleta.'));
   }, []);
 
   useEffect(() => {
@@ -65,7 +65,7 @@ export default function ClassToolsPage() {
       setOptions((current) => [...current, option]);
       setOptionInput('');
     } catch (saveError) {
-      setError(saveError.message || 'Could not add option.');
+      setError(saveError.message || 'No se pudo agregar la opción.');
     }
   }
 
@@ -75,7 +75,7 @@ export default function ClassToolsPage() {
       setOptions((current) => current.filter((item) => item.id !== option.id));
       if (rouletteResult === option.value) setRouletteResult('');
     } catch (removeError) {
-      setError(removeError.message || 'Could not remove option.');
+      setError(removeError.message || 'No se pudo eliminar la opción.');
     }
   }
 
@@ -91,35 +91,35 @@ export default function ClassToolsPage() {
 
   return (
     <>
-      <PageHeading title="Class Tools" subtitle="Quick activities to keep your class moving." />
+      <PageHeading title="Herramientas" subtitle="Actividades breves para dinamizar la clase." />
       {error && <div className="message error global-error" role="alert">{error}</div>}
       <div className="tools-grid">
         <section className="panel tool-card timer-card">
-          <div className="tool-kicker">01 · COUNTDOWN</div><h2>Class timer</h2><p>Set a duration and keep an eye on the time.</p>
+          <div className="tool-kicker">01 · TEMPORIZADOR</div><h2>Temporizador</h2><p>Configura la duración y lleva el tiempo de la actividad.</p>
           <div className={`timer-display${remaining <= 30 ? ' timer-warning' : ''}`}>{formatTime(remaining)}</div>
-          <div className="timer-config"><label htmlFor="timer-duration">Minutes</label><input id="timer-duration" type="number" min="1" max="180" value={duration} onChange={(event) => {
+          <div className="timer-config"><label htmlFor="timer-duration">Minutos</label><input id="timer-duration" type="number" min="1" max="180" value={duration} onChange={(event) => {
             setDuration(event.target.value);
             if (!running) setRemaining(Math.max(1, Number(event.target.value) || 1) * 60);
           }} /></div>
-          <div className="tool-buttons"><button className="button primary" onClick={startTimer} disabled={running}>{remaining ? 'Start' : 'Start again'}</button><button className="button secondary" onClick={() => setRunning(false)} disabled={!running}>Pause</button><button className="button secondary" onClick={resetTimer}>Reset</button></div>
+          <div className="tool-buttons"><button className="button primary" onClick={startTimer} disabled={running}>{remaining ? 'Iniciar' : 'Iniciar de nuevo'}</button><button className="button secondary" onClick={() => setRunning(false)} disabled={!running}>Pausar</button><button className="button secondary" onClick={resetTimer}>Reiniciar</button></div>
         </section>
 
         <section className="panel tool-card picker-card">
-          <div className="tool-kicker">02 · PARTICIPATION</div><h2>Random student</h2><p>Pick a student from your classroom roster.</p>
-          <div className={`picker-result${spinning ? ' is-spinning' : ''}`}>{spinning ? 'Choosing…' : chosen?.name || 'Ready when you are'}</div>
-          <button className="button primary full-button" onClick={selectStudent} disabled={!students.length || spinning}>{spinning ? 'Picking…' : 'Pick a student'} <span>⤨</span></button>
-          {!students.length && <p className="tool-note">Add students to the roster to use the picker.</p>}
+          <div className="tool-kicker">02 · PARTICIPACIÓN</div><h2>Estudiante al azar</h2><p>Elige al azar un estudiante de la lista de tu curso.</p>
+          <div className={`picker-result${spinning ? ' is-spinning' : ''}`}>{spinning ? 'Eligiendo…' : chosen?.name || 'Cuando quieras'}</div>
+          <button className="button primary full-button" onClick={selectStudent} disabled={!students.length || spinning}>{spinning ? 'Eligiendo…' : 'Elegir estudiante'} <span>⤨</span></button>
+          {!students.length && <p className="tool-note">Agrega estudiantes para usar el selector.</p>}
         </section>
 
         <section className="panel tool-card roulette-card">
-          <div className="tool-kicker">03 · CLASS DECISIONS</div><h2>Custom roulette</h2><p>Add choices, then spin to select one at random.</p>
-          <div className={`roulette-result${spinning ? ' is-spinning' : ''}`}>{spinning ? 'Spinning…' : rouletteResult || 'Add options to begin'}</div>
+          <div className="tool-kicker">03 · DECISIONES DE CLASE</div><h2>Ruleta personalizada</h2><p>Agrega opciones y gira la ruleta para elegir una al azar.</p>
+          <div className={`roulette-result${spinning ? ' is-spinning' : ''}`}>{spinning ? 'Girando…' : rouletteResult || 'Agrega opciones para comenzar'}</div>
           <div className="roulette-options">{options.map((option) => <span className="member-chip" key={option.id}>{option.value}<button aria-label={`Remove ${option.value}`} onClick={() => removeOption(option)}>×</button></span>)}</div>
           <form className="inline-form roulette-form" onSubmit={addOption}>
-            <input className="text-input" aria-label="Roulette option" maxLength="100" placeholder="Add an option" value={optionInput} onChange={(event) => setOptionInput(event.target.value)} />
-            <button className="button secondary" type="submit" disabled={!optionInput.trim()}>Add</button>
+            <input className="text-input" aria-label="Opción de la ruleta" maxLength="100" placeholder="Agregar una opción" value={optionInput} onChange={(event) => setOptionInput(event.target.value)} />
+            <button className="button secondary" type="submit" disabled={!optionInput.trim()}>Agregar</button>
           </form>
-          <button className="button primary full-button" onClick={spinRoulette} disabled={!options.length || spinning}>Spin roulette <span>⤨</span></button>
+          <button className="button primary full-button" onClick={spinRoulette} disabled={!options.length || spinning}>Girar ruleta <span>⤨</span></button>
         </section>
       </div>
     </>

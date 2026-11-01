@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('classroom', {
     add: invoke('students:add'),
     addMany: invoke('students:addMany'),
     importMany: invoke('students:importMany'),
+    update: invoke('students:update'),
     clearAll: invoke('students:clearAll'),
     remove: invoke('students:remove')
   },
@@ -38,5 +39,21 @@ contextBridge.exposeInMainWorld('classroom', {
   settings: {
     get: invoke('settings:get'),
     set: invoke('settings:set')
+  },
+  participation: {
+    list: invoke('participation:list'),
+    set: invoke('participation:set')
+  },
+  dashboard: {
+    get: invoke('dashboard:get')
+  },
+  exports: {
+    attendance: invoke('export:attendance'),
+    grades: invoke('export:grades'),
+    groups: invoke('export:groups')
+  },
+  backup: {
+    export: invoke('backup:export'),
+    restore: invoke('backup:restore')
   }
 });
